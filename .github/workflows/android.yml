@@ -10,31 +10,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Download official Bina LiteRT model assets
+      - name: Verify Android SDK
         run: |
-          mkdir -p app/src/main/assets/bina
-          python - <<'PY'
-          import json, urllib.request, pathlib
-          repo = "Reza2kn/Bina-0.4-Microscopy-LiteRT"
-          api = f"https://huggingface.co/api/models/{repo}/tree/main?recursive=true&expand=false"
-          with urllib.request.urlopen(api) as r: entries=json.load(r)
-          wanted={"reader.tflite","det_main.tflite","det_print.tflite","vocab.json"}
-          for e in entries:
-              name=e.get("path","")
-              if pathlib.PurePosixPath(name).name in wanted:
-                  url=f"https://huggingface.co/{repo}/resolve/main/{name}"
-                  dest=pathlib.Path("app/src/main/assets/bina")/pathlib.PurePosixPath(name).name
-                  print("Downloading", name)
-                  urllib.request.urlretrieve(url,dest)
-          missing=wanted-{p.name for p in pathlib.Path("app/src/main/assets/bina").glob("*")}
-          if missing: raise SystemExit(f"Missing model assets: {sorted(missing)}")
-          PY
+          sdkmanager --list_installed
+          test -d "$ANDROID_HOME/platforms/android-35"
+          test -d "$ANDROID_HOME/build-tools/35.0.0"
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
       - uses: actions/upload-artifact@v4
