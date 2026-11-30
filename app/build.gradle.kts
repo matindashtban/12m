@@ -6,6 +6,13 @@ android {
     namespace = "ir.bina.ocr"
     compileSdk = 35
     defaultConfig { applicationId = "ir.bina.ocr"; minSdk = 26; targetSdk = 35; versionCode = 1; versionName = "1.0.0" }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
     androidResources { noCompress += "tflite" }
     packaging { resources.excludes += setOf("META-INF/DEPENDENCIES", "META-INF/LICENSE*", "META-INF/NOTICE*") }
 }
