@@ -1,6 +1,5 @@
 package ir.bina.ocr
 
-import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -11,11 +10,13 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.view.Gravity
+import android.view.View
 import android.widget.*
+import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import java.util.concurrent.Executors
 
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
     private lateinit var output: TextView
     private lateinit var status: TextView
     private lateinit var choose: Button
@@ -31,7 +32,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(22, 28, 22, 22)
             setBackgroundColor(Color.rgb(246, 248, 252))
-            layoutDirection = LinearLayout.LayoutDirection.RTL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
         val title = TextView(this).apply {
             text = "بینا | استخراج متن فارسی"
