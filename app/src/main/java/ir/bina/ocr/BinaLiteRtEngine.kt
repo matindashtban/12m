@@ -80,11 +80,27 @@ class BinaLiteRtEngine(context: Context) : AutoCloseable {
         input.rewind()
         detector.resizeInput(0, intArrayOf(1, h, w, 3))
         detector.allocateTensors()
-        val outShape = detector.getOutputTensor(0).shape()
-        val out = ByteBuffer.allocateDirect(4 * outShape.reduce { x, y -> x * y }).order(ByteOrder.nativeOrder())
+        // Detector outputs may have a dynamic shape. The pre-inference shape can
+        // report only a 1-element placeholder even though the runtime output is
+        // much larger (e.g. 360,448 bytes). Allocate from the tensor's byte size,
+        // then read the resolved shape after inference.
+        val outputTensor = detector.getOutputTensor(0)
+        val outputBytes = outputTensor.numBytes()
+        require(outputBytes >= 4 && outputBytes % 4 == 0) {
+            "ابعاد خروجی آشکارساز نامعتبر است: $outputBytes bytes"
+        }
+        val out = ByteBuffer.allocateDirect(outputBytes).order(ByteOrder.nativeOrder())
         detector.run(input, out)
         out.rewind()
-        val mapH = outShape[1]; val mapW = outShape[2]
+        val outShape = detector.getOutputTensor(0).shape()
+        require(outShape.size >= 3) {
+            "ساختار خروجی آشکارساز پشتیبانی نمی‌شود: ${outShape.contentToString()}"
+        }
+        val mapH = outShape[1]
+        val mapW = outShape[2]
+        require(mapH > 0 && mapW > 0 && mapH.toLong() * mapW.toLong() * 4L <= outputBytes.toLong()) {
+            "ابعاد نقشه خروجی با اندازه بافر سازگار نیست: ${outShape.contentToString()}, $outputBytes bytes"
+        }
         val prob = FloatArray(mapH * mapW) { out.float }
         if (resized !== bitmap) resized.recycle()
         val components = components(prob, mapW, mapH, threshold)
