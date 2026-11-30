@@ -119,11 +119,10 @@ class BinaLiteRtEngine(context: Context) : AutoCloseable {
             if (seen[start] || p[start] <= threshold) continue
             var head = 0; var tail = 0
             queue[tail++] = start; seen[start] = true
-            var minX = w; var minY = h; var maxX = -1; var maxY = -1; var sumX = 0L; var sumY = 0L
+            var minX = w; var minY = h; var maxX = -1; var maxY = -1
             while (head < tail) {
                 val idx = queue[head++]; val x = idx % w; val y = idx / w
                 minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
-                sumX += x; sumY += y
                 for (dy in -1..1) for (dx in -1..1) {
                     if (dx == 0 && dy == 0) continue
                     val nx = x + dx; val ny = y + dy
@@ -132,7 +131,7 @@ class BinaLiteRtEngine(context: Context) : AutoCloseable {
                     if (!seen[ni] && p[ni] > threshold) { seen[ni] = true; queue[tail++] = ni }
                 }
             }
-            if (tail >= 4) result.add(Component(minX, minY, maxX, maxY, tail, sumX.toFloat() / tail, sumY.toFloat() / tail))
+            if (tail >= 4) result.add(Component(minX, minY, maxX, maxY, tail, (minX + maxX) / 2f, (minY + maxY) / 2f))
         }
         return result
     }
@@ -223,8 +222,7 @@ class BinaLiteRtEngine(context: Context) : AutoCloseable {
                         Character.getType(c) == Character.COMBINING_SPACING_MARK.toInt())) clusters[clusters.lastIndex] += c
             else clusters.add(c.toString())
         }
-        val baseRtl = text.count { isR(it) } > text.count { Character.getDirectionality(it) == Character.DIRECTIONALITY_LEFT_TO_RIGHT }
-        if (!baseRtl) return clusters.joinToString("")
+        // The upstream decoder explicitly calls flip(..., base_rtl=true).
         val units = mutableListOf<String>(); var i = 0
         while (i < clusters.size) {
             if (isL(clusters[i][0])) {
