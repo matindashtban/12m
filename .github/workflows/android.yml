@@ -26,6 +26,8 @@ jobs:
           sdkmanager --list_installed
           test -d "$ANDROID_HOME/platforms/android-35"
           test -d "$ANDROID_HOME/build-tools/35.0.0"
+      - name: Download official Bina 0.4 Microscopy LiteRT model
+        run: bash scripts/download_bina_model.sh
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
       - uses: actions/upload-artifact@v4
