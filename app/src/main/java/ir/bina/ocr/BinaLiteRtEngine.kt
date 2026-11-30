@@ -55,8 +55,8 @@ class BinaLiteRtEngine(context: Context) : AutoCloseable {
         val a = runBranch(rgb, gray, mainDetector, 0.3f, 1.6f)
         progress("تشخیص متن چاپی و جدول‌ها…")
         val b = runBranch(rgb, gray, printDetector, 0.2f, 1.9f)
-        val sa = a.sumOf { it.text.length * it.confidence }
-        val sb = b.sumOf { it.text.length * it.confidence }
+        val sa = a.sumOf { it.text.length * it.confidence.toDouble() }
+        val sb = b.sumOf { it.text.length * it.confidence.toDouble() }
         val best = if (sb > sa) b else a
         return best.map { it.text }.filter { it.isNotBlank() }.joinToString("\n")
     }
