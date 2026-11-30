@@ -33,6 +33,25 @@ jobs:
         run: bash scripts/download_bina_model.sh
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
+      - name: Verify offline model assets are embedded in APK
+        run: |
+          APK="$(find app/build/outputs/apk/debug -name '*.apk' -print -quit)"
+          test -n "$APK"
+          for asset in reader.tflite det_main.tflite det_print.tflite vocab.json; do
+            unzip -l "$APK" | grep -q "assets/models/$asset"
+          done
+          if aapt dump permissions "$APK" | grep -q 'android.permission.INTERNET'; then
+            echo "Unexpected INTERNET permission in offline app"
+            exit 1
+          fi
+      - name: Run LiteRT inference smoke test on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          script: gradle --no-daemon connectedDebugAndroidTest
       - uses: actions/upload-artifact@v4
         with:
           name: bina-ocr-debug-apk
