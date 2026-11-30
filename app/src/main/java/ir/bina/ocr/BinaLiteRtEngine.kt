@@ -86,6 +86,7 @@ class BinaLiteRtEngine(context: Context) : AutoCloseable {
         out.rewind()
         val mapH = outShape[1]; val mapW = outShape[2]
         val prob = FloatArray(mapH * mapW) { out.float }
+        if (resized !== bitmap) resized.recycle()
         val components = components(prob, mapW, mapH, threshold)
         val fx = ow.toFloat() / mapW; val fy = oh.toFloat() / mapH
         val boxes = components.mapNotNull { c ->
@@ -102,11 +103,24 @@ class BinaLiteRtEngine(context: Context) : AutoCloseable {
             )
         }.filter { it[2] - it[0] >= 2 && it[3] - it[1] >= 2 }
         val ordered = orderBoxes(boxes)
-        return ordered.mapNotNull { box ->
+        val recognized = ordered.mapNotNull { box ->
             val crop = cropLine(gray, ow, oh, box) ?: return@mapNotNull null
             val (text, confidence) = readLine(crop)
             if (text.isBlank() || confidence < 0.5f) null else Line(box, text, confidence)
-        }.filter { it.box[3] - it.box[1] >= 2f }
+        }
+        if (recognized.isEmpty()) return recognized
+        val weighted = recognized.sortedBy { it.box[3] - it.box[1] }
+        val totalWeight = weighted.sumOf { max(1, it.text.replace(" ", "").length) }
+        var accumulated = 0
+        var referenceHeight = weighted.last().box[3] - weighted.last().box[1]
+        for (line in weighted) {
+            accumulated += max(1, line.text.replace(" ", "").length)
+            if (accumulated >= totalWeight / 2) {
+                referenceHeight = line.box[3] - line.box[1]
+                break
+            }
+        }
+        return recognized.filter { it.box[3] - it.box[1] >= 0.4f * referenceHeight }
     }
 
     private data class Component(val left: Int, val top: Int, val right: Int, val bottom: Int, val area: Int, val cx: Float, val cy: Float)
