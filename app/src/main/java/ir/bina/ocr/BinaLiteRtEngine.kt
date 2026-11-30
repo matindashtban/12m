@@ -185,8 +185,8 @@ class BinaLiteRtEngine(context: Context) : AutoCloseable {
         val bucket = buckets.first { it >= actual }
         val input = Array(1) { Array(1) { Array(64) { FloatArray(bucket) } } }
         for (y in 0 until 64) for (x in 0 until actual) input[0][0][y][x] = crop[y * width + x]
-        val outName = reader.getSignatureRunner("w$bucket").outputTensorNames.first()
-        val shape = reader.getSignatureRunner("w$bucket").getOutputTensor(outName).shape()
+        val outName = reader.getSignatureOutputs("w$bucket").first()
+        val shape = reader.getOutputTensorFromSignature(outName, "w$bucket").shape()
         val output = Array(shape[0]) { Array(shape[1]) { FloatArray(shape[2]) } }
         val inputs = hashMapOf<String, Any>("args_0" to input, "args_1" to intArrayOf(actual))
         val outputs = hashMapOf<String, Any>(outName to output)
