@@ -137,16 +137,37 @@ class BinaLiteRtEngine(context: Context) : AutoCloseable {
     }
 
     private fun orderBoxes(boxes: List<FloatArray>): List<FloatArray> {
-        if (boxes.size < 2) return boxes
-        val medH = boxes.map { it[3] - it[1] }.sorted()[boxes.size / 2]
-        val rows = mutableListOf<MutableList<FloatArray>>()
-        for (box in boxes.sortedBy { (it[1] + it[3]) / 2f }) {
-            val cy = (box[1] + box[3]) / 2f
-            val row = rows.lastOrNull()
-            if (row != null && abs(cy - row.map { (it[1] + it[3]) / 2f }.average().toFloat()) < 0.55f * medH) row.add(box)
-            else rows.add(mutableListOf(box))
+        fun median(values: List<Float>): Float {
+            val sorted = values.sorted()
+            return sorted[sorted.size / 2]
         }
-        return rows.flatMap { row -> row.sortedByDescending { it[2] } }
+        fun cut(items: List<FloatArray>): List<FloatArray> {
+            if (items.size <= 1) return items
+            val referenceHeight = median(items.map { it[3] - it[1] })
+            val intervals = items.map { floatArrayOf(it[0], it[2]) }.sortedBy { it[0] }
+            val merged = mutableListOf<FloatArray>()
+            for (interval in intervals) {
+                val last = merged.lastOrNull()
+                if (last != null && interval[0] <= last[1] + 0.4f * referenceHeight) {
+                    last[1] = max(last[1], interval[1])
+                } else merged.add(interval.copyOf())
+            }
+            if (merged.size > 1) {
+                return merged.sortedByDescending { it[0] }.flatMap { span ->
+                    cut(items.filter { it[0] >= span[0] - 1f && it[2] <= span[1] + 1f })
+                }
+            }
+            val rows = mutableListOf<MutableList<FloatArray>>()
+            for (box in items.sortedBy { (it[1] + it[3]) / 2f }) {
+                val centerY = (box[1] + box[3]) / 2f
+                val row = rows.lastOrNull()
+                val rowCenter = row?.map { (it[1] + it[3]) / 2f }?.average()?.toFloat()
+                if (row != null && rowCenter != null && centerY - rowCenter < 0.55f * referenceHeight) row.add(box)
+                else rows.add(mutableListOf(box))
+            }
+            return rows.flatMap { row -> row.sortedByDescending { it[2] } }
+        }
+        return if (boxes.isEmpty()) emptyList() else cut(boxes)
     }
 
     private fun cropLine(gray: IntArray, width: Int, height: Int, box: FloatArray): FloatArray? {
