@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO="https://huggingface.co/Reza2kn/Bina-0.4-Microscopy-LiteRT/resolve/main"
+MODEL_REVISION="89989479f5c0652ae40c7472e730711de2d433f0"
+REPO="https://huggingface.co/Reza2kn/Bina-0.4-Microscopy-LiteRT/resolve/$MODEL_REVISION"
 DEST="app/src/main/assets/models"
 mkdir -p "$DEST"
 
@@ -24,6 +25,7 @@ done
 
 cat > "$DEST/MODEL_ATTRIBUTION.txt" <<'EOF'
 Bina 0.4 Microscopy · LiteRT
+Pinned revision: 89989479f5c0652ae40c7472e730711de2d433f0
 Upstream: https://huggingface.co/Reza2kn/Bina-0.4-Microscopy-LiteRT
 Base model: https://huggingface.co/Reza2kn/Bina-0.4-Microscopy
 License: Creative Commons Attribution-NonCommercial 4.0 International (CC BY-NC 4.0).
