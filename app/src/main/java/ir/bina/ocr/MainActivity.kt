@@ -22,8 +22,6 @@ class MainActivity : ComponentActivity() {
     private lateinit var output: TextView
     private lateinit var status: TextView
     private lateinit var choose: Button
-    private lateinit var progress: ProgressBar
-    private lateinit var progressLabel: TextView
     private lateinit var copyButton: TextView
     private lateinit var shareButton: TextView
     private lateinit var markdownButton: TextView
@@ -56,17 +54,6 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.CENTER
             setPadding(0, 12, 0, 8)
         }
-        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100
-            progress = 0
-            progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(35, 115, 190))
-        }
-        progressLabel = TextView(this).apply {
-            text = "۰٪"
-            textSize = 13f
-            gravity = Gravity.CENTER
-            setPadding(0, 4, 0, 8)
-        }
         choose = Button(this).apply {
             text = "انتخاب تصویر یا PDF"
             setOnClickListener { picker.launch(arrayOf("image/*", "application/pdf")) }
@@ -96,8 +83,6 @@ class MainActivity : ComponentActivity() {
         }
         root.addView(title, LinearLayout.LayoutParams(-1, -2))
         root.addView(status, LinearLayout.LayoutParams(-1, -2))
-        root.addView(progress, LinearLayout.LayoutParams(-1, 8))
-        root.addView(progressLabel, LinearLayout.LayoutParams(-1, -2))
         root.addView(choose, LinearLayout.LayoutParams(-1, -2))
         root.addView(actions, LinearLayout.LayoutParams(-1, -2))
         root.addView(ScrollView(this).apply { addView(output) }, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -158,13 +143,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun updateProgress(done: Int, total: Int, message: String) {
-        val percent = if (total <= 0) 0 else (done * 100 / total).coerceIn(0, 100)
-        runOnUiThread {
-            progress.progress = percent
-            progressLabel.text = "$percent٪"
-            status.text = message
-        }
+    private fun updateStatus(message: String) {
+        runOnUiThread { status.text = message }
     }
 
     private fun appendResult(chunk: String) {
@@ -183,8 +163,6 @@ class MainActivity : ComponentActivity() {
         choose.isEnabled = false
         currentText = ""
         output.text = ""
-        progress.progress = 0
-        progressLabel.text = "۰٪"
         setActionsEnabled(false)
         status.text = "در حال آماده‌سازی موتور OCR آفلاین…"
         worker.execute {
@@ -194,7 +172,7 @@ class MainActivity : ComponentActivity() {
                     if (mime == "application/pdf" || uri.toString().lowercase().endsWith(".pdf")) {
                         recognizePdf(uri, engine)
                     } else {
-                        updateProgress(0, 1, "در حال استخراج متن تصویر…")
+                        updateStatus("در حال استخراج متن تصویر…")
                         val bitmap = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
                             ?: throw IllegalArgumentException("خواندن تصویر ناموفق بود.")
                         try {
@@ -203,7 +181,7 @@ class MainActivity : ComponentActivity() {
                             }
                             appendResult(text.ifBlank { "متنی شناسایی نشد." })
                         } finally { bitmap.recycle() }
-                        updateProgress(1, 1, "پردازش تصویر تمام شد")
+                        updateStatus("پردازش تصویر تمام شد")
                     }
                     runOnUiThread {
                         if (currentText.isBlank()) output.text = "متنی شناسایی نشد."
@@ -233,7 +211,7 @@ class MainActivity : ComponentActivity() {
             PdfRenderer(pfd).use { pdf ->
                 val total = pdf.pageCount
                 for (i in 0 until total) {
-                    updateProgress(i, total, "در حال استخراج صفحه ${i + 1} از $total…")
+                    updateStatus("در حال استخراج صفحه ${i + 1} از $total…")
                     pdf.openPage(i).use { page ->
                         val scale = 200f / 72f
                         val width = (page.width * scale).toInt().coerceAtLeast(1)
@@ -248,7 +226,7 @@ class MainActivity : ComponentActivity() {
                             appendResult("## صفحه ${i + 1}\n" + (text.ifBlank { "متنی شناسایی نشد." }))
                         } finally { bitmap.recycle() }
                     }
-                    updateProgress(i + 1, total, "صفحه ${i + 1} از $total پردازش شد")
+                    updateStatus("صفحه ${i + 1} از $total پردازش شد")
                 }
             }
         }
