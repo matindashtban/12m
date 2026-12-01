@@ -80,16 +80,13 @@ class BinaLiteRtEngine(context: Context) : AutoCloseable {
         input.rewind()
         detector.resizeInput(0, intArrayOf(1, h, w, 3))
         detector.allocateTensors()
-        // Detector outputs may have a dynamic shape. The pre-inference shape can
-        // report only a 1-element placeholder even though the runtime output is
-        // much larger (e.g. 360,448 bytes). Allocate from the tensor's byte size,
-        // then read the resolved shape after inference.
-        val outputTensor = detector.getOutputTensor(0)
-        val outputBytes = outputTensor.numBytes()
-        require(outputBytes >= 4 && outputBytes % 4 == 0) {
-            "ابعاد خروجی آشکارساز نامعتبر است: $outputBytes bytes"
-        }
-        val out = ByteBuffer.allocateDirect(outputBytes).order(ByteOrder.nativeOrder())
+        // The detector has a dynamic output tensor. On Android LiteRT its
+        // pre-invocation numBytes() can incorrectly report only 4 bytes, while
+        // the actual output for this input is much larger. Reserve a safe upper
+        // bound based on the input image, then read the resolved tensor shape.
+        val outputCapacity = 4L * h.toLong() * w.toLong() * 4L
+        require(outputCapacity <= Int.MAX_VALUE) { "تصویر برای پردازش بیش از حد بزرگ است." }
+        val out = ByteBuffer.allocateDirect(outputCapacity.toInt()).order(ByteOrder.nativeOrder())
         detector.run(input, out)
         out.rewind()
         val outShape = detector.getOutputTensor(0).shape()
@@ -98,8 +95,9 @@ class BinaLiteRtEngine(context: Context) : AutoCloseable {
         }
         val mapH = outShape[1]
         val mapW = outShape[2]
-        require(mapH > 0 && mapW > 0 && mapH.toLong() * mapW.toLong() * 4L <= outputBytes.toLong()) {
-            "ابعاد نقشه خروجی با اندازه بافر سازگار نیست: ${outShape.contentToString()}, $outputBytes bytes"
+        val outputBytes = mapH.toLong() * mapW.toLong() * 4L
+        require(mapH > 0 && mapW > 0 && outputBytes <= out.capacity().toLong()) {
+            "ابعاد نقشه خروجی با اندازه بافر سازگار نیست: ${outShape.contentToString()}, ${out.capacity()} bytes"
         }
         val prob = FloatArray(mapH * mapW) { out.float }
         if (resized !== bitmap) resized.recycle()
