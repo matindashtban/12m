@@ -329,9 +329,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showTextTools() {
-        val options = arrayOf("نمایش و ویرایش صفحه‌ها", "جایگزینی کلمه یا عبارت", "حذف صفحه")
+        val options = arrayOf("نمایش و ویرایش صفحه‌ها", "جایگزینی کلمه یا عبارت", "حذف صفحه", "استخراج مجدد صفحه PDF")
         AlertDialog.Builder(this).setTitle("مدیریت متن استخراج‌شده").setItems(options) { _, which ->
-            when (which) { 0 -> showPageList(); 1 -> replaceText(); 2 -> deletePage() }
+            when (which) { 0 -> showPageList(); 1 -> replaceText(); 2 -> deletePage(); 3 -> choosePageToReprocess() }
         }.show()
     }
 
@@ -396,6 +396,27 @@ class MainActivity : ComponentActivity() {
         AlertDialog.Builder(this).setTitle("حذف کدام صفحه؟").setItems(labels) { _, index ->
             pages.removeAt(index); persistSession(); refreshOutput()
         }.show()
+    }
+
+    private fun choosePageToReprocess() {
+        val uri = activeUri ?: prefs.getString("uri", null)?.let { Uri.parse(it) }
+        if (uri == null) {
+            Toast.makeText(this, "ابتدا یک PDF را پردازش کنید.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val isPdf = (contentResolver.getType(uri) ?: "").contains("pdf") || uri.toString().lowercase().endsWith(".pdf")
+        if (!isPdf) {
+            Toast.makeText(this, "استخراج مجدد صفحه برای فایل PDF است.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val input = EditText(this).apply { hint = "شماره صفحه"; inputType = android.text.InputType.TYPE_CLASS_NUMBER }
+        AlertDialog.Builder(this).setTitle("استخراج مجدد صفحه")
+            .setView(input).setNegativeButton("انصراف", null)
+            .setPositiveButton("شروع") { _, _ ->
+                val n = input.text.toString().toIntOrNull()
+                if (n == null || n < 1) Toast.makeText(this, "شماره صفحه نامعتبر است.", Toast.LENGTH_SHORT).show()
+                else { activeUri = uri; activeIsPdf = true; reprocessPage(n) }
+            }.show()
     }
 
     private fun reprocessPage(pageNumber: Int) {
