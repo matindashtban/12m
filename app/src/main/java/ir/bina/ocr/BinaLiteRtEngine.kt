@@ -3,6 +3,7 @@ package ir.bina.ocr
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.os.Build
 import org.json.JSONObject
 import org.tensorflow.lite.Interpreter
 import java.io.FileInputStream
@@ -24,10 +25,29 @@ class BinaLiteRtEngine(context: Context) : AutoCloseable {
     private val alphabet: List<String>
     private val buckets = intArrayOf(256, 512, 1024, 2048, 4096)
 
+    private val cpuThreads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4)
+
+    private fun createInterpreter(asset: String): Interpreter {
+        val model = loadAsset(asset)
+        // NNAPI is built into LiteRT on supported Android versions. If delegate
+        // initialization is unavailable, retry with the CPU interpreter.
+        if (Build.VERSION.SDK_INT >= 27) {
+            try {
+                return Interpreter(
+                    model,
+                    Interpreter.Options().setNumThreads(cpuThreads).setUseNNAPI(true)
+                )
+            } catch (_: Exception) {
+                // Fall back to CPU below.
+            }
+        }
+        return Interpreter(model, Interpreter.Options().setNumThreads(cpuThreads))
+    }
+
     init {
-        reader = Interpreter(loadAsset("models/reader.tflite"), Interpreter.Options().setNumThreads(4))
-        mainDetector = Interpreter(loadAsset("models/det_main.tflite"), Interpreter.Options().setNumThreads(4))
-        printDetector = Interpreter(loadAsset("models/det_print.tflite"), Interpreter.Options().setNumThreads(4))
+        reader = createInterpreter("models/reader.tflite")
+        mainDetector = createInterpreter("models/det_main.tflite")
+        printDetector = createInterpreter("models/det_print.tflite")
         val vocab = app.assets.open("models/vocab.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
         val chars = JSONObject(vocab).getJSONArray("chars")
         alphabet = (0 until chars.length()).map { chars.getString(it) }
