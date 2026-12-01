@@ -92,7 +92,7 @@ class MainActivity : ComponentActivity() {
             setTextColor(Color.DKGRAY)
             setPadding(10, 18, 10, 18)
             textDirection = TextView.TEXT_DIRECTION_FIRST_STRONG
-            textIsSelectable = true
+            setTextIsSelectable(true)
         }
         root.addView(title, LinearLayout.LayoutParams(-1, -2))
         root.addView(status, LinearLayout.LayoutParams(-1, -2))
