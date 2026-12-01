@@ -3,7 +3,6 @@ package ir.bina.ocr
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
-import android.app.AlertDialog
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -18,26 +17,15 @@ import android.widget.*
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import java.util.concurrent.Executors
-import java.util.concurrent.Future
 
 class MainActivity : ComponentActivity() {
     private lateinit var output: TextView
     private lateinit var status: TextView
     private lateinit var choose: Button
-    private lateinit var qualityButton: Button
     private lateinit var copyButton: TextView
     private lateinit var shareButton: TextView
     private lateinit var markdownButton: TextView
     private val worker = Executors.newSingleThreadExecutor()
-    // Render one PDF page ahead while OCR processes the current page.
-    private val prefetchWorker = Executors.newSingleThreadExecutor()
-    private var cachedEngine: BinaLiteRtEngine? = null
-    private enum class Quality(val label: String, val maxImageEdge: Int, val pdfDpi: Float) {
-        FAST("سریع", 1600, 120f),
-        BALANCED("متعادل", 2400, 160f),
-        ACCURATE("دقیق", 3200, 220f)
-    }
-    private var quality = Quality.BALANCED
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) processSelected(uri)
     }
@@ -66,24 +54,10 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.CENTER
             setPadding(0, 12, 0, 8)
         }
-        quality = Quality.values().firstOrNull {
-            it.name == getSharedPreferences("bina_settings", MODE_PRIVATE).getString("quality", "BALANCED")
-        } ?: Quality.BALANCED
         choose = Button(this).apply {
             text = "انتخاب تصویر یا PDF"
             setOnClickListener { picker.launch(arrayOf("image/*", "application/pdf")) }
         }
-        qualityButton = Button(this).apply {
-            text = "کیفیت: ${quality.label}"
-            setOnClickListener { showQualityDialog() }
-        }
-        val fileControls = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-        }
-        fileControls.addView(choose, LinearLayout.LayoutParams(0, -2, 1f))
-        fileControls.addView(qualityButton, LinearLayout.LayoutParams(0, -2, 1f))
         val actions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -109,7 +83,7 @@ class MainActivity : ComponentActivity() {
         }
         root.addView(title, LinearLayout.LayoutParams(-1, -2))
         root.addView(status, LinearLayout.LayoutParams(-1, -2))
-        root.addView(fileControls, LinearLayout.LayoutParams(-1, -2))
+        root.addView(choose, LinearLayout.LayoutParams(-1, -2))
         root.addView(actions, LinearLayout.LayoutParams(-1, -2))
         root.addView(ScrollView(this).apply { addView(output) }, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
@@ -117,90 +91,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private var currentText: String = ""
-
-    private fun showQualityDialog() {
-        val options = Quality.values()
-        AlertDialog.Builder(this)
-            .setTitle("کیفیت و سرعت پردازش")
-            .setSingleChoiceItems(options.map { it.label }.toTypedArray(), quality.ordinal) { dialog, which ->
-                quality = options[which]
-                getSharedPreferences("bina_settings", MODE_PRIVATE).edit()
-                    .putString("quality", quality.name).apply()
-                qualityButton.text = "کیفیت: ${quality.label}"
-                dialog.dismiss()
-            }
-            .setNegativeButton("بستن", null)
-            .show()
-    }
-
-    private fun decodeOptimizedImage(uri: Uri): Bitmap {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-            ?: throw IllegalArgumentException("خواندن مشخصات تصویر ناموفق بود.")
-        require(bounds.outWidth > 0 && bounds.outHeight > 0) { "فرمت تصویر پشتیبانی نمی‌شود." }
-
-        var sample = 1
-        while (maxOf(bounds.outWidth / sample, bounds.outHeight / sample) > quality.maxImageEdge * 2) {
-            sample *= 2
-        }
-        val options = BitmapFactory.Options().apply {
-            inJustDecodeBounds = false
-            inSampleSize = sample
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
-        val decoded = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-            ?: throw IllegalArgumentException("خواندن تصویر ناموفق بود.")
-        val longest = maxOf(decoded.width, decoded.height)
-        if (longest <= quality.maxImageEdge) return decoded
-        val scale = quality.maxImageEdge.toFloat() / longest
-        val resized = Bitmap.createScaledBitmap(
-            decoded,
-            (decoded.width * scale).toInt().coerceAtLeast(1),
-            (decoded.height * scale).toInt().coerceAtLeast(1),
-            true
-        )
-        if (resized !== decoded) decoded.recycle()
-        return resized
-    }
-
-    private fun isAlmostBlank(bitmap: Bitmap): Boolean {
-        val stepX = (bitmap.width / 64).coerceAtLeast(1)
-        val stepY = (bitmap.height / 64).coerceAtLeast(1)
-        var sampled = 0
-        var ink = 0
-        var y = stepY / 2
-        while (y < bitmap.height) {
-            var x = stepX / 2
-            while (x < bitmap.width) {
-                val pixel = bitmap.getPixel(x, y)
-                val luminance = (Color.red(pixel) * 299 + Color.green(pixel) * 587 + Color.blue(pixel) * 114) / 1000
-                if (luminance < 245) ink++
-                sampled++
-                x += stepX
-            }
-            y += stepY
-        }
-        // Conservative threshold: only virtually pure-white pages are skipped.
-        return sampled > 0 && ink.toFloat() / sampled < 0.0008f
-    }
-
-    private fun renderPdfPage(uri: Uri, pageIndex: Int, dpi: Float): Bitmap {
-        val pfd = contentResolver.openFileDescriptor(uri, "r")
-            ?: throw IllegalArgumentException("بازکردن PDF برای آماده‌سازی صفحه ناموفق بود.")
-        pfd.use { descriptor ->
-            PdfRenderer(descriptor).use { renderer ->
-                renderer.openPage(pageIndex).use { page ->
-                    val scale = dpi / 72f
-                    val width = (page.width * scale).toInt().coerceAtLeast(1)
-                    val height = (page.height * scale).toInt().coerceAtLeast(1)
-                    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                    bitmap.eraseColor(Color.WHITE)
-                    page.render(bitmap, null, Matrix().apply { setScale(scale, scale) }, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    return bitmap
-                }
-            }
-        }
-    }
     private fun iconButton(icon: String, description: String, action: () -> Unit): TextView =
         TextView(this).apply {
             text = icon
@@ -277,26 +167,27 @@ class MainActivity : ComponentActivity() {
         status.text = "در حال آماده‌سازی موتور OCR آفلاین…"
         worker.execute {
             try {
-                val engine = cachedEngine ?: BinaLiteRtEngine(this).also { cachedEngine = it }
-                val mime = contentResolver.getType(uri) ?: ""
-                if (mime == "application/pdf" || uri.toString().lowercase().endsWith(".pdf")) {
-                    recognizePdf(uri, engine)
-                } else {
-                    updateStatus("در حال آماده‌سازی تصویر با کیفیت ${quality.label}…")
-                    val bitmap = decodeOptimizedImage(uri)
-                    try {
+                BinaLiteRtEngine(this).use { engine ->
+                    val mime = contentResolver.getType(uri) ?: ""
+                    if (mime == "application/pdf" || uri.toString().lowercase().endsWith(".pdf")) {
+                        recognizePdf(uri, engine)
+                    } else {
                         updateStatus("در حال استخراج متن تصویر…")
-                        val text = engine.recognize(bitmap) { stage ->
-                            runOnUiThread { status.text = stage }
-                        }
-                        appendResult(text.ifBlank { "متنی شناسایی نشد." })
-                    } finally { bitmap.recycle() }
-                    updateStatus("پردازش تصویر تمام شد")
-                }
-                runOnUiThread {
-                    if (currentText.isBlank()) output.text = "متنی شناسایی نشد."
-                    status.text = "پردازش تمام شد"
-                    choose.isEnabled = true
+                        val bitmap = contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                            ?: throw IllegalArgumentException("خواندن تصویر ناموفق بود.")
+                        try {
+                            val text = engine.recognize(bitmap) { stage ->
+                                runOnUiThread { status.text = stage }
+                            }
+                            appendResult(text.ifBlank { "متنی شناسایی نشد." })
+                        } finally { bitmap.recycle() }
+                        updateStatus("پردازش تصویر تمام شد")
+                    }
+                    runOnUiThread {
+                        if (currentText.isBlank()) output.text = "متنی شناسایی نشد."
+                        status.text = "پردازش تمام شد"
+                        choose.isEnabled = true
+                    }
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -319,33 +210,21 @@ class MainActivity : ComponentActivity() {
         descriptor.use { pfd ->
             PdfRenderer(pfd).use { pdf ->
                 val total = pdf.pageCount
-                val dpi = quality.pdfDpi
-                var prefetched: Future<Bitmap>? = null
-
                 for (i in 0 until total) {
-                    updateStatus("در حال آماده‌سازی صفحه ${i + 1} از $total…")
-                    val bitmap = prefetched?.get() ?: renderPdfPage(uri, i, dpi)
-                    prefetched = null
-
-                    // Render the following page concurrently with current-page OCR.
-                    if (i + 1 < total) {
-                        val nextIndex = i + 1
-                        prefetched = prefetchWorker.submit<Bitmap> { renderPdfPage(uri, nextIndex, dpi) }
-                    }
-
-                    try {
-                        if (isAlmostBlank(bitmap)) {
-                            updateStatus("صفحه ${i + 1} از $total سفید تشخیص داده شد؛ رد شد")
-                            appendResult("## صفحه ${i + 1}\nصفحه تقریباً خالی بود و از پردازش آن صرف‌نظر شد.")
-                        } else {
-                            updateStatus("در حال استخراج صفحه ${i + 1} از $total…")
+                    updateStatus("در حال استخراج صفحه ${i + 1} از $total…")
+                    pdf.openPage(i).use { page ->
+                        val scale = 200f / 72f
+                        val width = (page.width * scale).toInt().coerceAtLeast(1)
+                        val height = (page.height * scale).toInt().coerceAtLeast(1)
+                        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                        bitmap.eraseColor(Color.WHITE)
+                        page.render(bitmap, null, Matrix().apply { setScale(scale, scale) }, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        try {
                             val text = engine.recognize(bitmap) { stage ->
                                 runOnUiThread { status.text = "صفحه ${i + 1} از $total — $stage" }
                             }
                             appendResult("## صفحه ${i + 1}\n" + (text.ifBlank { "متنی شناسایی نشد." }))
-                        }
-                    } finally {
-                        bitmap.recycle()
+                        } finally { bitmap.recycle() }
                     }
                     updateStatus("صفحه ${i + 1} از $total پردازش شد")
                 }
@@ -354,15 +233,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        // Close cached interpreters after queued OCR work completes.
-        try {
-            worker.execute {
-                cachedEngine?.close()
-                cachedEngine = null
-            }
-        } catch (_: Exception) { }
         worker.shutdown()
-        prefetchWorker.shutdownNow()
         super.onDestroy()
     }
 }
